@@ -95,7 +95,19 @@
   /* start screen (v1.1): logo on black, blends seamlessly */
   #start{background:#000;justify-content:center;padding:calc(12px + env(safe-area-inset-top)) 0 calc(12px + env(safe-area-inset-bottom)) 0;z-index:6}
   #start img{width:min(92%,560px);height:auto;border-radius:0;box-shadow:none}
-  .starttap{margin-top:30px;margin-bottom:56px;font-size:17px;letter-spacing:3px;color:#ffe9c9;animation:blink 1.4s infinite}
+  /* v1.24: the title screen advances ONLY from its two buttons
+     (house convention: uniform size, full-width of the panel, one
+     line, left-aligned). はじめる = the normal flow; つづける =
+     straight to the stage select, disabled while no save data. */
+  .startbtns{display:flex;flex-direction:column;gap:10px;width:min(94%,460px);margin-top:30px;margin-bottom:56px}
+  .widebtn{width:100%;box-sizing:border-box;border:1px solid rgba(255,255,255,.28);border-radius:10px;padding:11px 14px;color:#ffe9c9;background:rgba(255,255,255,.06);font-family:inherit;font-size:15px;letter-spacing:2px;text-align:left;white-space:nowrap;cursor:pointer;pointer-events:auto}
+  .widebtn:active{background:rgba(255,210,87,.18);border-color:#ffd257}
+  .widebtn:disabled{opacity:.42;cursor:default}
+  .widebtn:disabled:active{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.28)}
+  /* v1.24: the 3-step confirmation dialog (はじめる, save data only) */
+  #confirm{z-index:40;background:rgba(3,5,9,.94)}
+  #confirmmsg{font-size:15px;color:#e8ecf4}
+  #confirm .startbtns{margin-top:22px;margin-bottom:0}
   .version{position:absolute;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));font-size:11px;letter-spacing:1px;color:#ffe9c9}
   /* cut-ins (v1) */
   #startcut{z-index:8;background:rgba(3,5,9,.90)}
@@ -121,8 +133,19 @@
   </div>
   <div id="start" class="overlay">
     <img src="logo.jpg" alt="REDLINE AGENT">
-    <div class="starttap">タップではじめる</div>
-    <div class="version">REDLINE AGENT prototype v1.23</div>
+    <div class="startbtns">
+      <button id="startbtn" class="widebtn" type="button">はじめる</button>
+      <button id="continuebtn" class="widebtn" type="button">つづける</button>
+    </div>
+    <div class="version">REDLINE AGENT prototype v1.24</div>
+  </div>
+  <div id="confirm" class="overlay hidden">
+    <div class="otitle" id="confirmtitle">確認 1 / 3</div>
+    <div class="sub" id="confirmmsg"></div>
+    <div class="startbtns">
+      <button id="confirmyes" class="widebtn" type="button">はい</button>
+      <button id="confirmno" class="widebtn" type="button">やめる</button>
+    </div>
   </div>
   <div id="outfit" class="overlay hidden">
     <div class="otitle">AGENT OUTFIT — 衣装選択</div>
@@ -173,7 +196,6 @@
       <div class="setbtn" id="bgmbtn">BGM：オン</div>
     </div>
     <div class="setbtns">
-      <div class="setbtn" id="stagebtn">ステージ選択へ</div>
       <div class="setbtn danger" id="initbtn">データ初期化</div>
       <div class="setbtn" id="settingsclose">閉じる</div>
     </div>
@@ -5408,14 +5430,17 @@ function clearRockets(){
    or synthetic input); touchcancel resolves from the last known
    position; both fully reset the tracker. A tracker whose end event
    was swallowed is dropped when the next touchstart proves its
-   finger is gone. Taps keep the old routing (menus advance, drone
-   view ends, play does nothing). Touches starting on UI buttons
+   finger is gone. Taps keep the old routing (clear/over screens
+   advance, drone view ends, play does nothing) — EXCEPT the title
+   screen, which since v1.24 ignores gestures entirely: only its
+   はじめる button advances. Touches starting on UI buttons
    never reach this layer at all (isolate() in the v1.7 UI section). */
 var SWIPE_PX = 24;
 var gTouch = null; // {id, x0, y0, x, y, fired}
 var lastTouchEndT = 0;
 function gestureRoute(dx, dy, isTap){
   if (settingsOpen || equipOpen) return; // v1.7: menus own the input while open
+  if (S.phase === 'start') return; // v1.24: the title screen is inert to gestures — only its はじめる button advances
   if (S.phase !== 'play'){ tapToStart(); return; }
   if (droneActive()){ endDrone(); return; } // v1.7: any gesture ends the drone view early
   if (isTap) return; // tap: no action in play
@@ -5569,7 +5594,7 @@ function buildStageCards(){
 var SAVE_KEYS = { settings: 'rla_settings', progress: 'rla_progress', items: 'rla_items' };
 function saveJSON(key, obj){ try { localStorage.setItem(key, JSON.stringify(obj)); } catch (e) {} }
 function loadJSON(key){ try { var v = localStorage.getItem(key); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
-function freshProgress(){ return { cleared: STAGES.map(function(){ return false; }), unlocked: 1 }; }
+function freshProgress(){ return { cleared: STAGES.map(function(){ return false; }), unlocked: 1, outfit: 0 }; }
 var settings = { cam: 'standard', bgm: true }; // v1.23: bgm defaults ON
 var progress = freshProgress();
 var owned = [];                                        // item ids, in award order
@@ -5592,6 +5617,8 @@ function loadSave(){
   if (p && Array.isArray(p.cleared)){
     progress.cleared = STAGES.map(function(_, i){ return !!p.cleared[i]; });
     if (typeof p.unlocked === 'number') progress.unlocked = Math.max(1, Math.min(STAGES.length, p.unlocked));
+    /* v1.24: the chosen outfit is saved too — つづける resumes with it */
+    if (typeof p.outfit === 'number' && p.outfit >= 0 && p.outfit < OUTFITS.length){ progress.outfit = p.outfit; curOutfit = p.outfit; }
   }
   var it = loadJSON(SAVE_KEYS.items);
   if (it){
@@ -5671,6 +5698,7 @@ function selectStage(i){
 }
 function selectOutfit(i){
   curOutfit = i;
+  progress.outfit = i; saveProgress(); // v1.24: persist the outfit for つづける
   if (S) S.outfit = i + 1;
   applyOutfitSprite();
   document.getElementById('outfit').classList.add('hidden');
@@ -5705,17 +5733,65 @@ function startCutin(){
     }
   }, 1600);
 }
+/* v1.24: leaving the title screen is the はじめる button's job ONLY
+   (all-title audit: no full-screen tap-to-start). No gesture or global
+   key handler routes here — the button's own click does. */
+function startFromTitle(){
+  if (S.phase !== 'start') return;
+  document.getElementById('start').classList.add('hidden');
+  document.getElementById('outfit').classList.remove('hidden');
+  S.phase = 'outfit';
+}
+/* v1.24: "save data" for the title screen = progress worth resuming
+   (a cleared stage, stages unlocked beyond the first, or an owned
+   item). The saved outfit alone does not count. */
+function hasSaveData(){
+  return progress.cleared.some(function(c){ return c; }) || progress.unlocked > 1 || owned.length > 0;
+}
+function refreshTitleButtons(){
+  var c = document.getElementById('continuebtn');
+  if (c) c.disabled = !hasSaveData();
+}
+/* v1.24: つづける — straight to the stage select with the saved
+   outfit; never asks for confirmation; inert without save data. */
+function continueFromTitle(){
+  if (S.phase !== 'start' || !hasSaveData()) return;
+  curOutfit = progress.outfit || 0;
+  if (S) S.outfit = curOutfit + 1;
+  applyOutfitSprite();
+  document.getElementById('start').classList.add('hidden');
+  buildStageCards();
+  document.getElementById('stage').classList.remove('hidden');
+  S.phase = 'stage';
+}
+/* v1.24: はじめる asks 3 in-game confirmations — ONLY when save data
+   exists (with nothing saved there is nothing to protect, so it
+   starts at once). Cancelling at any step closes the dialog and the
+   game stays on the title screen, unstarted. */
+var confirmStep = 0; // 0 = dialog closed; 1..3 = that step is showing
+var CONFIRM_MSGS = ['作戦を開始しますか？', '準備はよろしいですか？', '最終確認 — 出撃しますか？'];
+var CONFIRM_YES = ['はい', 'はい', '出撃'];
+function showConfirm(){
+  document.getElementById('confirmtitle').textContent = '確認 ' + confirmStep + ' / 3';
+  document.getElementById('confirmmsg').textContent = CONFIRM_MSGS[confirmStep - 1];
+  document.getElementById('confirmyes').textContent = CONFIRM_YES[confirmStep - 1];
+  document.getElementById('confirm').classList.remove('hidden');
+}
+function openConfirm(){ confirmStep = 1; showConfirm(); }
+function closeConfirm(){ confirmStep = 0; document.getElementById('confirm').classList.add('hidden'); }
+function pressStart(){
+  if (S.phase !== 'start' || confirmStep > 0) return;
+  if (hasSaveData()) openConfirm();
+  else startFromTitle();
+}
 function tapToStart(){
-  if (S.phase === 'start'){
-    document.getElementById('start').classList.add('hidden');
-    document.getElementById('outfit').classList.remove('hidden');
-    S.phase = 'outfit';
-  } else if (S.phase === 'clear' || S.phase === 'over'){
+  if (S.phase === 'clear' || S.phase === 'over'){
     document.getElementById('clear').classList.add('hidden');
     document.getElementById('over').classList.add('hidden');
     hideLaser(); resetState();
     document.getElementById('start').classList.remove('hidden');
     S.phase = 'start';
+    refreshTitleButtons(); // v1.24: a clear may have just created save data
   }
   /* 'outfit', 'stage' and 'cutin' phases: taps do nothing (cards / timer drive the flow) */
 }
@@ -5724,10 +5800,11 @@ window.addEventListener('keydown', function(ev){
   var k = ev.key;
   if (settingsOpen){ if (k === 'Escape') closeSettings(); return; } // v1.7
   if (equipOpen){ if (k === 'Escape') closeEquip(); return; }       // v1.7
+  if (confirmStep > 0){ if (k === 'Escape') closeConfirm(); return; } // v1.24: the confirm dialog owns keys while open
   if (S.phase !== 'play'){
     if (S.phase === 'outfit' && k >= '1' && k <= '4'){ selectOutfit(parseInt(k, 10) - 1); return; }
     if (S.phase === 'stage' && k === '1'){ selectStage(0); return; }
-    if (k===' ' || k==='Enter') tapToStart();
+    if ((k===' ' || k==='Enter') && (S.phase === 'clear' || S.phase === 'over')) tapToStart(); // v1.24: on the title screen Space/Enter act only through the focused はじめる button itself
     return;
   }
   if (k==='ArrowUp' || k==='w' || k==='W') onSwipe('up');
@@ -5774,6 +5851,30 @@ var droneBtnEl = document.getElementById('dronebtn');
 isolate(droneBtnEl);
 droneBtnEl.addEventListener('click', function(){ pressDrone(); });
 
+/* v1.24: the title screen's two buttons — isolated from the swipe
+   layer like every UI button, and the ONLY routes off the title
+   screen. The buttons themselves start no audio: the title BGM is
+   primed by the document-level first-tap gesture (bgmPrimeGesture),
+   and the stage-start tap remains a WebAudio unlock site. */
+var startBtnEl = document.getElementById('startbtn');
+isolate(startBtnEl);
+startBtnEl.addEventListener('click', function(){ pressStart(); });
+var continueBtnEl = document.getElementById('continuebtn');
+isolate(continueBtnEl);
+continueBtnEl.addEventListener('click', function(){ continueFromTitle(); });
+/* v1.24: the 3-step confirmation dialog's own buttons */
+document.getElementById('confirmyes').addEventListener('click', function(ev){
+  ev.stopPropagation();
+  if (confirmStep < 3){ confirmStep++; showConfirm(); }
+  else { closeConfirm(); startFromTitle(); }
+});
+document.getElementById('confirmno').addEventListener('click', function(ev){
+  ev.stopPropagation();
+  closeConfirm(); // back to the title, unstarted
+});
+isolate(document.getElementById('confirm'));
+refreshTitleButtons();
+
 /* --- settings --- */
 var initArmed = false;
 function refreshSettingsUI(){
@@ -5796,7 +5897,6 @@ document.querySelectorAll('.cambtn').forEach(function(b){
 });
 document.getElementById('settingsclose').addEventListener('click', function(ev){ ev.stopPropagation(); closeSettings(); });
 document.getElementById('bgmbtn').addEventListener('click', function(ev){ ev.stopPropagation(); setBgmEnabled(!settings.bgm); }); // v1.23
-document.getElementById('stagebtn').addEventListener('click', function(ev){ ev.stopPropagation(); gotoStageSelect(); });
 document.getElementById('initbtn').addEventListener('click', function(ev){
   ev.stopPropagation();
   if (!initArmed){
@@ -5806,17 +5906,9 @@ document.getElementById('initbtn').addEventListener('click', function(ev){
   }
   initData();
 });
-function gotoStageSelect(){
-  closeSettings();
-  ['clear', 'over', 'startcut', 'outfit', 'start', 'equip'].forEach(function(id){
-    document.getElementById(id).classList.add('hidden');
-  });
-  equipOpen = false;
-  hideLaser(); resetState();
-  buildStageCards();
-  document.getElementById('stage').classList.remove('hidden');
-  S.phase = 'stage';
-}
+/* v1.24: the settings screen's ステージ選択へ button (and its
+   gotoStageSelect helper) are REMOVED — start/resume controls live
+   on the title screen only (all-title audit). */
 function initData(){
   Object.keys(SAVE_KEYS).forEach(function(k){ try { localStorage.removeItem(SAVE_KEYS[k]); } catch (e) {} });
   settings = { cam: 'standard', bgm: true }; // v1.23: wipe restores the BGM default too
@@ -5830,6 +5922,7 @@ function initData(){
   buildStageCards();
   document.getElementById('start').classList.remove('hidden');
   S.phase = 'start';
+  refreshTitleButtons(); // v1.24: the wipe leaves つづける disabled
 }
 var gearEl = document.getElementById('gearbtn');
 isolate(gearEl);
@@ -7546,7 +7639,8 @@ var BGM = {
            { track: null, gain: null, step: 0, nextTime: 0, stopAt: 0 } ],
   active: -1,        // deck index currently meant to be heard (-1 = none)
   track: 'none',     // logical track: 'none' | 'bacchanale' | 'valkyrie'
-  climax: false      // latched for the current run (one-way switch)
+  climax: false,     // latched for the current run (one-way switch)
+  primed: false      // v1.24: the title screen's first (music-only) tap has happened
 };
 function bgmMakeCtx(){
   var AC = window.AudioContext || window.webkitAudioContext;
@@ -7585,11 +7679,15 @@ function bgmMakeCtx(){
     return true;
   } catch (e) { return false; }
 }
-/* the stage-start tap (selectStage) is the user gesture that unlocks
-   WebAudio — create/resume the context there */
+/* WebAudio unlock — called ONLY from click / touchend handlers (the
+   title priming gesture, the BGM toggle, the stage-start tap): the
+   context is created inside the gesture's own call stack and resumed
+   in the same call whenever it is not already running (the iOS rule;
+   pointerdown alone never unlocks on device, and nothing is ever
+   created at load). */
 function bgmUnlock(){
   if (!BGM.ctx) bgmMakeCtx();
-  if (BGM.ctx && BGM.ctx.state === 'suspended') BGM.ctx.resume();
+  if (BGM.ctx && BGM.ctx.state !== 'running') BGM.ctx.resume();
 }
 function bgmFadeDeck(i, sec, stop){
   var d = BGM.decks[i];
@@ -7684,17 +7782,27 @@ function bgmSched(){
     }
   }
 }
-/* the state machine — reconciled every frame from the main loop, so
-   ANY phase change (clear / fail / stage select / data init) stops
-   the music, and the climax latch is evaluated continuously */
+/* the state machine — reconciled every frame from the main loop:
+   phase changes reconcile the track continuously (clear / fail stop
+   the music; once primed, the title and the menu flow carry the
+   title track), and the climax latch is evaluated continuously */
 function bgmTick(){
   var want = 'none';
-  if (settings.bgm && S && S.phase === 'play'){
-    if (!BGM.climax &&
-        (S.pz >= stageLen() - 40 || S.life <= 1 || (S.second && S.second.hp <= 1))){
-      BGM.climax = true; // one-way: never switches back within the stage
+  if (settings.bgm && S){
+    if (S.phase === 'play'){
+      if (!BGM.climax &&
+          (S.pz >= stageLen() - 40 || S.life <= 1 || (S.second && S.second.hp <= 1))){
+        BGM.climax = true; // one-way: never switches back within the stage
+      }
+      want = BGM.climax ? 'valkyrie' : 'bacchanale';
+    } else if (BGM.primed && (S.phase === 'start' || S.phase === 'outfit' || S.phase === 'stage' || S.phase === 'cutin')){
+      /* v1.24 unified title spec: the title track is the NORMAL track
+         (bacchanale — the valkyrie stays climax-only). Once the
+         priming tap has played it, it carries across the title and
+         the whole menu flow; the play-phase logic above takes over
+         at the stage start. */
+      want = 'bacchanale';
     }
-    want = BGM.climax ? 'valkyrie' : 'bacchanale';
   }
   if (!S || S.phase !== 'play') BGM.climax = false; // next stage starts on the normal track
   if (want !== BGM.track){
@@ -7706,8 +7814,31 @@ function setBgmEnabled(v){
   settings.bgm = !!v;
   saveSettings();
   refreshSettingsUI();
+  /* v1.24: switching BGM on while sitting on the title counts as the
+     priming gesture (this runs inside the toggle's click handler, so
+     creating the context here follows the same iOS rule) */
+  if (v && !BGM.primed && S && S.phase === 'start'){ BGM.primed = true; bgmUnlock(); }
   bgmTick(); // toggling applies immediately, not next frame
 }
+/* v1.24 unified title spec: the FIRST tap anywhere on the title
+   screen — the buttons included — only starts the title BGM. The
+   gesture is swallowed whole (capture phase; the touchend
+   preventDefault also kills the compatibility click), so the game
+   starts from the SECOND tap on a button. With BGM off there is no
+   priming tap at all: the buttons act from the first tap. The
+   context is created/resumed inside this click/touchend handler —
+   never at load, never from pointerdown alone. */
+function bgmPrimeGesture(ev){
+  if (!settings.bgm || BGM.primed) return;
+  if (!S || S.phase !== 'start' || settingsOpen || equipOpen || confirmStep > 0) return;
+  BGM.primed = true;
+  bgmUnlock();
+  bgmTick(); // the title track starts inside this same gesture call stack
+  ev.preventDefault();
+  ev.stopPropagation();
+}
+document.addEventListener('touchend', bgmPrimeGesture, { capture: true, passive: false });
+document.addEventListener('click', bgmPrimeGesture, { capture: true });
 
 window.RLA = {
   get state(){ return {phase:S.phase, mode:S.mode, px:S.px, pz:S.pz, cover:S.cover?S.cover.side:null,
@@ -7857,7 +7988,7 @@ window.RLA = {
   initData: initData,
   /* v1.6: fire one lock-on shot through the production shoot() */
   shoot: function(dir){ if (S.phase==='play') shoot(dir); },
-  start: function(){ if (S.phase==='start') tapToStart(); },
+  start: function(){ startFromTitle(); }, // v1.24: same path as the はじめる button
   setGod: function(v){ godMode = !!v; },
   /* v1.23: BGM surface — logical playback state + the raw note data
      (the arrangement audit runs against bgmData()) */
@@ -7869,6 +8000,7 @@ window.RLA = {
 fit();
 buildStageCards(); // v1.7: stage cards are built by a function now (progress-aware)
 resetState();
+applyOutfitSprite(); // v1.24: the saved outfit (if any) is live from boot — つづける resumes with it
 S.phase = 'start'; // v1.1: logo start screen comes first
 loop();
 })();
