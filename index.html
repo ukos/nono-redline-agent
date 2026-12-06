@@ -137,7 +137,7 @@
       <button id="startbtn" class="widebtn" type="button">はじめる</button>
       <button id="continuebtn" class="widebtn" type="button">つづける</button>
     </div>
-    <div class="version">REDLINE AGENT prototype v1.24</div>
+    <div class="version">REDLINE AGENT prototype v1.25</div>
   </div>
   <div id="confirm" class="overlay hidden">
     <div class="otitle" id="confirmtitle">確認 1 / 3</div>
@@ -4649,7 +4649,7 @@ function onSwipe(dir){
       S.mode = 'forward';
       /* v1.2 lane rule: dash only on the centre line — in an edge lane a
          double up-swipe is just a normal forward move */
-      if (dashLaneOk() && now - wasUp <= P.DOUBLE_MS && !S.backstepAnim){ S.dashUntil = S.time + P.DASH_S; }
+      if (dashLaneOk() && now - wasUp <= P.DOUBLE_MS && !S.backstepAnim){ S.dashUntil = S.time + P.DASH_S; playSfx('whoosh', { vol: 0.5 }); } // v1.25: the dash rushes air
     }
   } else if (dir === 'down'){
     var wasDown = S.lastDown; S.lastDown = now;
@@ -4659,6 +4659,7 @@ function onSwipe(dir){
          player stays at the lane's x, just hopped back. No invincibility. */
       leaveCover();
       S.backstepAnim = {fromZ: S.pz, toZ: Math.max(0, S.pz - P.BACKSTEP_DIST), t: 0};
+      playSfx('whoosh', { vol: 0.35, rate: 1.2 }); // v1.25: the backstep's shorter rush
       S.mode = 'stop';
     }
     else if (S.cover){ coverAdvance(-1); }         // v1.2: back to the previous cover on the same side
@@ -4881,6 +4882,7 @@ function shoot(dir){
     ? new THREE.Vector3(S.px + (dir==='left'?0.35:-0.35), groundY(S.pz) + 1.6, S.pz + 0.55)
     : new THREE.Vector3(S.px + (dir==='left'?0.3:-0.3), groundY(S.pz) + 1.5, S.pz + 0.5);
   addMuzzle(muzzle);
+  playSfx('shot', { vol: equipped.weapon === 'rifle' ? 1 : 0.85, rate: equipped.weapon === 'rifle' ? 0.8 : equipped.weapon === 'shotgun' ? 0.9 : 1.05 }); // v1.25: Rei's own report (synth — the packs carry no firearm recording)
   if (equipped.weapon === 'rifle') S.weaponCdUntil = S.time + 0.8;
   if (!t){ showMsg('NO TARGET', true, 450); return; }
   marker.position.set(t.x, groundY(t.z) + (t.yOff || 0) + 1.4, t.z); marker.visible = true; // v1.14: the lock-on ring sits on a rooftop sniper too
@@ -4902,6 +4904,7 @@ function resolveShotHit(t, dir, muzzle){
   if (bpS){
     addTracer(from, new THREE.Vector3(bpS.x, (bpS.y !== undefined ? bpS.y : groundY(bpS.z) + 1.35), bpS.z), 0xffe28a, 0.12);
     showMsg('BLOCKED', true, 400);
+    playSfx('blocked', { vol: 0.7, pan: sfxPan(t.x - S.px) }); // v1.25: the round strikes the blocker
     return;
   }
   addTracer(from, new THREE.Vector3(t.x, tBaseY + 1.35, t.z), 0xffe28a, 0.12);
@@ -4910,6 +4913,7 @@ function resolveShotHit(t, dir, muzzle){
     t.dodgeUntil = S.time + P.DODGE_GUARANTEE_S;
     t.state = 'dodging'; t.stateT = 0;
     showMsg('DODGED!', true, 500);
+    playSfx('whoosh', { vol: 0.45 }); // v1.25: the target slips aside
     return;
   }
   hitEnemy(t, equipped.weapon === 'rifle' ? 2 : 1); // dodge 0 types (sniper/heavy) and the guaranteed window land here
@@ -4922,6 +4926,7 @@ function resolveShotHit(t, dir, muzzle){
 /* raw damage application shared by player hits and the attack drone */
 function applyHit(e, dmg){
   e.hp -= dmg; e.flashUntil = S.time + 0.13;
+  if (e.hp > 0) playSfx('hit', { vol: 0.65, pan: sfxPan(e.x - S.px) }); // v1.25: a connecting round (a kill plays 'down' instead, in killEnemy)
   drawPips(e);
   if (e.hp <= 0){ killEnemy(e); return true; }
   return false;
@@ -4934,6 +4939,7 @@ function hitEnemy(e, dmg){
 function killEnemy(e){
   e.alive = false; S.kills++;
   e.deathT = 0.0001; // v1.6: sprite tip-and-fade defeat animation (updateDeath)
+  playSfx('down', { vol: 0.8, pan: sfxPan(e.x - S.px) }); // v1.25: the body drops
   if (e.pipSprite) e.pipSprite.visible = false;
   if (e.kind==='sniper' && e.state==='aim') hideLaser();
   showMsg('HIT!', true, 450);
@@ -4960,19 +4966,23 @@ function damagePlayer(fromRocket){
     if (equipped.armor === 'shield' && S.time >= (S.shieldReadyAt || 0)){
       S.shieldReadyAt = S.time + 20; S.shieldBlocks++;
       showMsg('シールドで防いだ！', true, 700); updateHUD();
+      playSfx('guard', { vol: 0.8 }); // v1.25: the round rings off the shield
       return;
     }
     if (equipped.companion === 'shdrone' && S.time >= (S.shDroneReadyAt || 0)){
       S.shDroneReadyAt = S.time + 25; S.shDroneBlocks++;
       showMsg('シールドドローンが防いだ！', true, 700); updateHUD();
+      playSfx('guard', { vol: 0.8 }); // v1.25: same plate ring, drone-borne
       return;
     }
   }
   S.life--; S.invulnUntil = S.time + 1.0;
   elDmg.style.opacity = 1; setTimeout(function(){ elDmg.style.opacity = 0; }, 180);
   showMsg('被弾！', false, 600);
+  playSfx('hurt', { vol: 1 }); // v1.25: Rei takes the hit
   if (S.life <= 0){
     S.phase = 'over';
+    playSfx('fail', { vol: 0.9 }); // v1.25: mission failed
     document.getElementById('oversub').textContent = 'エージェントは倒れた…'; // v1.18: the fail line names who fell (SECOND has his own)
     document.getElementById('over').classList.remove('hidden');
   }
@@ -5113,7 +5123,8 @@ function enemyUpdate(e, dt){
         if (losBp) addTracer(from, new THREE.Vector3(losBp.x, losBpY, losBp.z), 0xff4030, 0.15);
         else addTracer(from, new THREE.Vector3(tX, groundY(tZ) + 1.3, tZ), 0xff4030, 0.15);
         addMuzzle(from);
-        if (laneBlk || losBp){ showMsg('BLOCKED', true, 500); }
+        playSfx('shot', { rate: 0.6, vol: 0.8, pan: sfxPan(e.x - S.px) }); // v1.25: the sniper's heavier report
+        if (laneBlk || losBp){ showMsg('BLOCKED', true, 500); playSfx('blocked', { vol: 0.5, pan: sfxPan(e.x - S.px) }); } // v1.25: the sniper's round strikes cover
         else if (aimSec) damageSecond();
         else damagePlayer();
         e.state = 'incover'; e.stateT = 0;   // after firing, sniper returns to cover
@@ -5159,6 +5170,7 @@ function enemyFire(e){
   var from = new THREE.Vector3(e.mesh.position.x, groundY(e.z) + (e.yOff || 0) + 1.5, e.z); // v1.14: rooftop shooters fire from roof height
   var to = new THREE.Vector3(S.px, groundY(S.pz) + 1.3, S.pz);
   addMuzzle(from);
+  playSfx('shot', { rate: 0.72, vol: Math.max(0.2, Math.min(0.75, 1 - Math.abs(e.z - S.pz) / 110)), pan: sfxPan(e.x - S.px) }); // v1.25: the enemy's report — deeper, distance-faded, panned to his side
   /* v1.18: escort target — this shot is for SECOND. His cover eats
      it while he is ducked; geometric blockers eat it as usual; an
      exposed SECOND takes the hit under the same placeholder
@@ -5172,12 +5184,14 @@ function enemyFire(e){
       var btS = coS ? new THREE.Vector3(coS.cx, groundY(coS.cz) + 1.2, coS.cz - 0.5) : toS;
       addTracer(from, btS, 0xff8060, 0.12);
       showMsg('BLOCKED', true, 400);
+      playSfx('blocked', { vol: 0.5, pan: sfxPan(e.x - S.px) }); // v1.25: the round strikes SECOND's cover
       return;
     }
     var bpS2 = shotBlockPointH(from.x, e.z, from.y, secF.x, secF.z, groundY(secF.z) + 1.3);
     if (bpS2){
       addTracer(from, new THREE.Vector3(bpS2.x, (bpS2.y !== undefined ? bpS2.y : groundY(bpS2.z) + 1.3), bpS2.z), 0xff8060, 0.12);
       showMsg('BLOCKED', true, 400);
+      playSfx('blocked', { vol: 0.5, pan: sfxPan(e.x - S.px) }); // v1.25: the round strikes the blocker
       return;
     }
     addTracer(from, toS, 0xff8060, 0.12);
@@ -5190,12 +5204,14 @@ function enemyFire(e){
     var bt = c ? new THREE.Vector3(c.cx, groundY(c.cz) + 1.2, c.cz - 0.5) : to;
     addTracer(from, bt, 0xff8060, 0.12);
     showMsg('BLOCKED', true, 400);
+    playSfx('blocked', { vol: 0.5, pan: sfxPan(e.x - S.px) }); // v1.25: the round strikes Rei's cover
     return;
   }
   var bpF = shotBlockPointH(from.x, e.z, from.y, S.px, S.pz, groundY(S.pz) + 1.3); // v1.12: ruin in the line of fire; v1.13: or a dune crest; v1.14: on stage 5 a tall wall (height-aware)
   if (bpF){
     addTracer(from, new THREE.Vector3(bpF.x, (bpF.y !== undefined ? bpF.y : groundY(bpF.z) + 1.3), bpF.z), 0xff8060, 0.12);
     showMsg('BLOCKED', true, 400);
+    playSfx('blocked', { vol: 0.5, pan: sfxPan(e.x - S.px) }); // v1.25: the round strikes the blocker
     return;
   }
   addTracer(from, to, 0xff8060, 0.12);
@@ -5223,6 +5239,7 @@ function explodeAt(pos){
   mesh.position.copy(pos); mesh.scale.set(0.4, 0.4, 0.4);
   scene.add(mesh);
   explosions.push({mesh: mesh, t: 0});
+  playSfx('boom', { vol: 0.9, pan: sfxPan(pos.x - S.px) }); // v1.25: the detonation (synth — no explosion recording in the packs)
   for (var i = 0; i < 9; i++){
     var a = Math.random() * Math.PI * 2, r = 0.6 + Math.random() * 1.1;
     spawnPuff(pos, i < 4 ? 0xffa040 : 0x777777, 0.7 + Math.random() * 0.5, 0.55 + Math.random() * 0.3,
@@ -5247,6 +5264,7 @@ function spawnRocket(from, targetPos, targetObj, sourceSide){
   rockets.push({grp: grp, pos: from.clone(), dir: dir, dist: 0, maxDist: maxDist,
                 targetObj: targetObj || null, sourceSide: sourceSide, smokeT: 0});
   showMsg('ロケット接近！', false, 900);
+  playSfx('whoosh', { vol: 0.5, rate: 0.85 }); // v1.25: the launch rush
 }
 function tryFireRocket(){
   var best = null, bestDz = 1e9;
@@ -5442,7 +5460,7 @@ function gestureRoute(dx, dy, isTap){
   if (settingsOpen || equipOpen) return; // v1.7: menus own the input while open
   if (S.phase === 'start') return; // v1.24: the title screen is inert to gestures — only its はじめる button advances
   if (S.phase !== 'play'){ tapToStart(); return; }
-  if (droneActive()){ endDrone(); return; } // v1.7: any gesture ends the drone view early
+  if (droneActive()){ endDrone(); playSfx('ui_close', { vol: 0.45 }); return; } // v1.7: any gesture ends the drone view early; v1.25: ...with the drone's return sound
   if (isTap) return; // tap: no action in play
   if (Math.abs(dx) > Math.abs(dy)) onSwipe(dx > 0 ? 'right' : 'left');
   else onSwipe(dy < 0 ? 'up' : 'down');
@@ -5577,7 +5595,10 @@ function buildStageCards(){
     d.setAttribute('data-stage', i);
     d.innerHTML = '<span><span class="sno">' + (i + 1) + '</span><span class="sname">' + st.name + '</span></span>' +
                   '<span class="stag">' + tag + '</span>';
-    d.addEventListener('click', function(ev){ ev.stopPropagation(); selectStage(i); });
+    d.addEventListener('click', function(ev){ ev.stopPropagation();
+      /* v1.25: a playable, unlocked card confirms with a choose blip; a locked or unbuilt one answers with the error tone */
+      if (STAGES[i].playable && i < progress.unlocked) playSfx('ui_choose', { vol: 0.8 }); else playSfx('error', { vol: 0.7 });
+      selectStage(i); });
     grid.appendChild(d);
   });
   /* v1.22: campaign completion — the line appears ONLY when all 13
@@ -5697,6 +5718,7 @@ function selectStage(i){
   startCutin();
 }
 function selectOutfit(i){
+  playSfx('ui_choose', { vol: 0.8 }); // v1.25
   curOutfit = i;
   progress.outfit = i; saveProgress(); // v1.24: persist the outfit for つづける
   if (S) S.outfit = i + 1;
@@ -5756,6 +5778,7 @@ function refreshTitleButtons(){
    outfit; never asks for confirmation; inert without save data. */
 function continueFromTitle(){
   if (S.phase !== 'start' || !hasSaveData()) return;
+  playSfx('ui_click', { vol: 0.8 }); // v1.25
   curOutfit = progress.outfit || 0;
   if (S) S.outfit = curOutfit + 1;
   applyOutfitSprite();
@@ -5781,6 +5804,7 @@ function openConfirm(){ confirmStep = 1; showConfirm(); }
 function closeConfirm(){ confirmStep = 0; document.getElementById('confirm').classList.add('hidden'); }
 function pressStart(){
   if (S.phase !== 'start' || confirmStep > 0) return;
+  playSfx('ui_click', { vol: 0.8 }); // v1.25
   if (hasSaveData()) openConfirm();
   else startFromTitle();
 }
@@ -5827,7 +5851,7 @@ function refreshDroneBtn(){
 }
 function pressDrone(){
   if (S.phase !== 'play' || settingsOpen || equipOpen) return;
-  if (droneActive()){ endDrone(); return; }
+  if (droneActive()){ endDrone(); playSfx('ui_close', { vol: 0.45 }); return; } // v1.25: the drone comes back down
   if (S.droneDowned) return;
   S.droneUses++;
   var roll = (droneForceRoll !== null) ? droneForceRoll : Math.random();
@@ -5838,6 +5862,7 @@ function pressDrone(){
     return;
   }
   S.droneUntilMs = performance.now() + 4000; // ~4 s, action paused (main loop)
+  playSfx('ui_open', { vol: 0.45 }); // v1.25: the recon drone lifts off
   showMsg('偵察ドローンで確認中', true, 800);
 }
 /* keep menu/button gestures from ever reaching the game's swipe layer */
@@ -5865,12 +5890,13 @@ continueBtnEl.addEventListener('click', function(){ continueFromTitle(); });
 /* v1.24: the 3-step confirmation dialog's own buttons */
 document.getElementById('confirmyes').addEventListener('click', function(ev){
   ev.stopPropagation();
-  if (confirmStep < 3){ confirmStep++; showConfirm(); }
-  else { closeConfirm(); startFromTitle(); }
+  if (confirmStep < 3){ confirmStep++; showConfirm(); playSfx('ui_click', { vol: 0.8 }); } // v1.25
+  else { closeConfirm(); playSfx('ui_confirm', { vol: 0.9 }); startFromTitle(); } // v1.25: the 出撃 step confirms
 });
 document.getElementById('confirmno').addEventListener('click', function(ev){
   ev.stopPropagation();
   closeConfirm(); // back to the title, unstarted
+  playSfx('ui_back', { vol: 0.8 }); // v1.25
 });
 isolate(document.getElementById('confirm'));
 refreshTitleButtons();
@@ -5893,14 +5919,16 @@ document.querySelectorAll('.cambtn').forEach(function(b){
   b.addEventListener('click', function(ev){
     ev.stopPropagation();
     settings.cam = b.getAttribute('data-cam'); saveSettings(); refreshSettingsUI();
+    playSfx('ui_click', { vol: 0.7 }); // v1.25
   });
 });
-document.getElementById('settingsclose').addEventListener('click', function(ev){ ev.stopPropagation(); closeSettings(); });
-document.getElementById('bgmbtn').addEventListener('click', function(ev){ ev.stopPropagation(); setBgmEnabled(!settings.bgm); }); // v1.23
+document.getElementById('settingsclose').addEventListener('click', function(ev){ ev.stopPropagation(); playSfx('ui_close', { vol: 0.8 }); closeSettings(); }); // v1.25 sound
+document.getElementById('bgmbtn').addEventListener('click', function(ev){ ev.stopPropagation(); setBgmEnabled(!settings.bgm); playSfx('ui_toggle', { vol: 0.8 }); }); // v1.23; v1.25: the toggle blip sounds only when switching ON (off = the shared gate closes, silence)
 document.getElementById('initbtn').addEventListener('click', function(ev){
   ev.stopPropagation();
   if (!initArmed){
     initArmed = true;
+    playSfx('ui_click', { vol: 0.7 }); // v1.25
     this.textContent = '本当に初期化しますか？'; this.classList.add('armed');
     return;
   }
@@ -5912,6 +5940,7 @@ document.getElementById('initbtn').addEventListener('click', function(ev){
 function initData(){
   Object.keys(SAVE_KEYS).forEach(function(k){ try { localStorage.removeItem(SAVE_KEYS[k]); } catch (e) {} });
   settings = { cam: 'standard', bgm: true }; // v1.23: wipe restores the BGM default too
+  if (BGM.master) BGM.master.gain.value = 0.85; // v1.25: ...so the shared master gate reopens with it
   progress = freshProgress();
   owned = []; equipped = { weapon: DEFAULT_WEAPON, armor: null, companion: null };
   closeSettings(); equipOpen = false;
@@ -5926,7 +5955,7 @@ function initData(){
 }
 var gearEl = document.getElementById('gearbtn');
 isolate(gearEl);
-gearEl.addEventListener('click', function(){ if (settingsOpen) closeSettings(); else openSettings(); });
+gearEl.addEventListener('click', function(){ if (settingsOpen){ closeSettings(); playSfx('ui_close', { vol: 0.8 }); } else { openSettings(); playSfx('ui_open', { vol: 0.8 }); } }); // v1.25: panel open/close sounds
 isolate(document.getElementById('settings'));
 isolate(document.getElementById('equip'));
 
@@ -5934,8 +5963,8 @@ isolate(document.getElementById('equip'));
 var SLOT_LABELS = [['weapon', '武器'], ['armor', '防具'], ['companion', 'お供']];
 function openEquip(){ equipOpen = true; buildEquipScreen(); document.getElementById('equip').classList.remove('hidden'); }
 function closeEquip(){ equipOpen = false; document.getElementById('equip').classList.add('hidden'); }
-document.getElementById('equipopen').addEventListener('click', function(ev){ ev.stopPropagation(); openEquip(); });
-document.getElementById('equipclose').addEventListener('click', function(ev){ ev.stopPropagation(); closeEquip(); });
+document.getElementById('equipopen').addEventListener('click', function(ev){ ev.stopPropagation(); openEquip(); playSfx('ui_open', { vol: 0.8 }); }); // v1.25 sound
+document.getElementById('equipclose').addEventListener('click', function(ev){ ev.stopPropagation(); playSfx('ui_close', { vol: 0.8 }); closeEquip(); }); // v1.25 sound
 function toggleEquip(slot, id){
   if (slot === 'weapon'){
     /* v1.8: no "none" for weapons — tapping the standard entry, or the
@@ -5975,7 +6004,7 @@ function eqRow(slot, id){
                   '<span class="eqmeta"><span class="eqname">' + it.name + '</span><span class="eqdesc">' + it.desc + '</span></span>' +
                   (equipped[slot] === id ? '<span class="eqtag">装備中</span>' : '');
   }
-  d.addEventListener('click', function(ev){ ev.stopPropagation(); toggleEquip(slot, id); });
+  d.addEventListener('click', function(ev){ ev.stopPropagation(); toggleEquip(slot, id); playSfx('ui_toggle', { vol: 0.8 }); }); // v1.25 sound
   return d;
 }
 function buildEquipScreen(){
@@ -6183,6 +6212,8 @@ function updateSecond(dt){
         sec.x = r[0]; sec.z = r[1];
       }
       sec.walkClock += dt * spd / P.STRIDE_M; // in steps, like Rei's walk clock
+      var secStep = Math.floor(sec.walkClock); // v1.25: SECOND's footfalls — quieter than Rei's, panned to his side
+      if (secStep !== secStepIdx){ secStepIdx = secStep; playSfx(stepSoundName(), { vol: 0.2, pan: sfxPan(sec.x - S.px) }); }
     }
   }
   syncSecondSprite();
@@ -6218,10 +6249,12 @@ function damageSecond(){
   if (godMode) return;
   if (S.time < sec.invulnUntil) return;
   sec.hp--; sec.invulnUntil = S.time + 0.8; sec.flashUntil = S.time + 0.13;
+  playSfx('hurt', { vol: 0.6, pan: sfxPan(sec.x - S.px) }); // v1.25: SECOND takes the hit — quieter, off to his side
   if (sec.hp <= 0){
     sec.state = 'down';
     showMsg('SECONDが倒れた', false, 1200);
     S.phase = 'over';
+    playSfx('fail', { vol: 0.9 }); // v1.25: the escort is down — mission failed
     document.getElementById('oversub').textContent = 'SECONDが倒れた';
     document.getElementById('over').classList.remove('hidden');
     hideLaser();
@@ -6350,6 +6383,8 @@ function loop(){
                    bsActive ? P.BACKSTEP_DIST / P.BACKSTEP_S :
                    lnActive ? 2.0 / 0.3 : spdNow;
       S.walkClock += dt * effSpd / P.STRIDE_M; // in steps
+      var reiStep = Math.floor(S.walkClock); // v1.25: one footfall per step of the walk clock
+      if (reiStep !== reiStepIdx){ reiStepIdx = reiStep; playSfx(stepSoundName(), { vol: 0.32 }); }
     }
     var shootKey = SHOOT_KEYS[curOutfit];
     var cycle = READY_CYCLES[curOutfit];
@@ -6379,7 +6414,7 @@ function loop(){
     for (var phi = pendingHits.length - 1; phi >= 0; phi--){
       if (S.time >= pendingHits[phi].at){
         var ph = pendingHits.splice(phi, 1)[0];
-        if (ph.target.alive) resolveShotHit(ph.target, ph.dir, null);
+        if (ph.target.alive){ resolveShotHit(ph.target, ph.dir, null); playSfx('shot', { vol: 0.7, rate: 1.1 }); } // v1.25: the SMG's second round reports too
       }
     }
     /* v1.7 companions: hawk marking windows + attack drone */
@@ -6394,6 +6429,7 @@ function loop(){
       });
       if (at){
         addTracer(new THREE.Vector3(S.px, groundY(S.pz) + 3.4, S.pz), new THREE.Vector3(at.x, groundY(at.z) + (at.yOff || 0) + 1.4, at.z), 0x7dff8a, 0.12); // v1.14: the attack drone's tracer reaches rooftop targets too
+        playSfx('shot', { rate: 1.35, vol: 0.35 }); // v1.25: the attack drone's lighter report
         if (at.def.dodge > 0 && S.time >= at.dodgeUntil && Math.random() < at.def.dodge){
           at.dodgeUntil = S.time + P.DODGE_GUARANTEE_S; at.state = 'dodging'; at.stateT = 0;
           showMsg('DODGED!', true, 400);
@@ -6408,6 +6444,7 @@ function loop(){
     /* goal */
     if (S.pz >= stageLen() && (!escortOn() || S.second.z >= stageLen() - 6)){ // v1.16: the goal line is per-stage (140 on stage 7); v1.18: on escort stages Rei crossing is not enough — SECOND must be within 6 m of the line too (he makes the final run unhindered once she is across; play continues until he closes in)
       S.phase = 'clear';
+      playSfx('clear', { vol: 0.9 }); // v1.25: the clear jingle
       /* v1.7: progression (clear unlocks the next stage; cleared stages
          stay replayable) + the clear reward roll */
       var wasCleared = !!progress.cleared[curStage];
@@ -6415,6 +6452,7 @@ function loop(){
       if (curStage + 2 > progress.unlocked) progress.unlocked = Math.min(STAGES.length, curStage + 2);
       saveProgress();
       var reward = rollReward(wasCleared);
+      if (reward) setTimeout(function(){ playSfx('pickup', { vol: 0.8 }); }, 400); // v1.25: the reward lands just after the jingle
       S.lastReward = reward;
       buildStageCards();
       document.getElementById('clearimg').src = OUTFITS[curOutfit].clear; // v1: stage-clear look-back cut-in
@@ -7633,6 +7671,169 @@ var BGM_BYSTEP = {};
     BGM_BYSTEP[tk] = map;
   }
 })();
+/* NONO GAMES 標準の効果音モジュール（nono-sfx v1, 2026-12-07）
+   - 録音素材: Kenney の CC0 パック（Impact Sounds / RPG Audio / Interface Sounds）を MP3 にしたもの。
+     ゲームは使う分だけ assets/sfx/ に写し、SFX_FILES に「名前: [ファイル, ...]」で並べる（複数なら毎回ランダム）。
+   - 合成音: 動物の声など素材にないものは Web Audio で作る（SFX_SYNTH）。
+   - 音はゲームの AudioContext（AC）と主音量（master）に流す。BGM の ON/OFF がそのまま効く。
+   使い方: sfxInit(AC, master, "assets/sfx/") を音の解錠後に1回、あとは sfx("名前", {vol, rate, pan})。 */
+const SFX = { ac:null, out:null, base:"", buf:{}, loading:{}, last:{} };
+const SFX_FILES = {};   // the game fills this: name -> [file, ...]
+const SFX_SYNTH = {};   // name -> function(ac, out, t, opt)
+function sfxInit(ac, master, base){
+  if(SFX.ac || !ac) return;
+  SFX.ac = ac; SFX.base = base || "assets/sfx/";
+  SFX.out = ac.createGain(); SFX.out.gain.value = 0.8; SFX.out.connect(master || ac.destination);
+  for(const k in SFX_FILES) for(const f of SFX_FILES[k]) sfxLoad(f);
+}
+function sfxLoad(f){
+  if(SFX.buf[f] || SFX.loading[f] || !SFX.ac) return;
+  SFX.loading[f] = true;
+  fetch(SFX.base + f).then(r=>r.arrayBuffer()).then(a=>new Promise((ok,ng)=>SFX.ac.decodeAudioData(a, ok, ng)))
+    .then(b=>{ SFX.buf[f]=b; }).catch(()=>{}).finally(()=>{ SFX.loading[f]=false; });
+}
+function sfx(name, opt){
+  const ac=SFX.ac; if(!ac || ac.state!=="running") return;
+  const o=opt||{}, t=ac.currentTime;
+  // the same sound at most every 40 ms (footsteps and hits pile up otherwise)
+  if(SFX.last[name] && t-SFX.last[name] < (o.gap||0.04)) return; SFX.last[name]=t;
+  let node = SFX.out;
+  if(o.pan && ac.createStereoPanner){ const p=ac.createStereoPanner(); p.pan.value=Math.max(-1,Math.min(1,o.pan)); p.connect(node); node=p; }
+  if(SFX_SYNTH[name]){ SFX_SYNTH[name](ac, node, t, o); return; }
+  const list=SFX_FILES[name]; if(!list) return;
+  const f=list[(Math.random()*list.length)|0], b=SFX.buf[f]; if(!b){ sfxLoad(f); return; }
+  const s=ac.createBufferSource(), g=ac.createGain();
+  s.buffer=b; s.playbackRate.value=(o.rate||1)*(1+(Math.random()-0.5)*(o.vary===undefined?0.08:o.vary));
+  g.gain.value=o.vol===undefined?1:o.vol; s.connect(g); g.connect(node); s.start(t);
+}
+/* ---- synth helpers ---- */
+function sfxNoise(ac, sec){
+  const n=Math.floor(ac.sampleRate*sec), b=ac.createBuffer(1,n,ac.sampleRate), d=b.getChannelData(0);
+  for(let i=0;i<n;i++) d[i]=Math.random()*2-1; return b;
+}
+function sfxEnv(g, t, a, peak, hold, rel){
+  g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(peak,t+a);
+  g.gain.setValueAtTime(peak,t+a+hold); g.gain.exponentialRampToValueAtTime(0.0001,t+a+hold+rel);
+}
+// a voiced animal cry: a buzzy tone through two formant filters, pitch following a contour [[time, Hz], ...]
+function sfxVoice(ac, out, t, contour, o){
+  const osc=ac.createOscillator(), vib=ac.createOscillator(), vg=ac.createGain(), f1=ac.createBiquadFilter(), f2=ac.createBiquadFilter(), g=ac.createGain(), mix=ac.createGain();
+  osc.type="sawtooth"; f1.type="bandpass"; f1.frequency.value=o.f1||700; f1.Q.value=4; f2.type="bandpass"; f2.frequency.value=o.f2||1500; f2.Q.value=6;
+  vib.frequency.value=o.vibHz||5; vg.gain.value=o.vib||6; vib.connect(vg); vg.connect(osc.frequency);
+  osc.frequency.setValueAtTime(contour[0][1], t);
+  for(const [dt,hz] of contour.slice(1)) osc.frequency.exponentialRampToValueAtTime(hz, t+dt);
+  const end=contour[contour.length-1][0];
+  osc.connect(f1); osc.connect(f2); f1.connect(mix); f2.connect(mix); mix.connect(g); g.connect(out);
+  sfxEnv(g, t, o.att||0.05, o.vol||0.35, Math.max(0,end-(o.att||0.05)-(o.rel||0.3)), o.rel||0.3);
+  if(o.breath){ const n=ac.createBufferSource(), nf=ac.createBiquadFilter(), ng=ac.createGain(); n.buffer=sfxNoise(ac,end+0.1);
+    nf.type="bandpass"; nf.frequency.value=o.f1||700; nf.Q.value=1.5; n.connect(nf); nf.connect(ng); ng.connect(out); sfxEnv(ng,t,0.02,o.breath,Math.max(0,end-0.2),0.15); n.start(t); n.stop(t+end+0.1); }
+  osc.start(t); vib.start(t); osc.stop(t+end+0.05); vib.stop(t+end+0.05);
+}
+function sfxPuff(ac, out, t, sec, hz, q, vol){
+  const n=ac.createBufferSource(), f=ac.createBiquadFilter(), g=ac.createGain(); n.buffer=sfxNoise(ac,sec);
+  f.type="bandpass"; f.frequency.value=hz; f.Q.value=q; n.connect(f); f.connect(g); g.connect(out); sfxEnv(g,t,0.01,vol,sec*0.3,sec*0.6); n.start(t); n.stop(t+sec);
+}
+/* ---- standard synth voices ---- */
+SFX_SYNTH.howl   = (ac,out,t,o)=>sfxVoice(ac,out,t,[[0,380],[0.35,640],[1.3,600],[1.9,430]],{f1:800,f2:1600,vib:9,vibHz:5.5,att:0.25,rel:0.6,vol:0.3*(o.vol||1),breath:0.04});
+SFX_SYNTH.bark   = (ac,out,t,o)=>{ for(let k=0;k<(o.times||2);k++) sfxVoice(ac,out,t+k*0.22,[[0,330],[0.05,420],[0.14,260]],{f1:650,f2:1400,vib:0,att:0.01,rel:0.08,vol:0.45*(o.vol||1),breath:0.12}); };
+SFX_SYNTH.growl  = (ac,out,t,o)=>sfxVoice(ac,out,t,[[0,90],[0.4,110],[0.9,85]],{f1:350,f2:900,vib:20,vibHz:28,att:0.08,rel:0.25,vol:0.4*(o.vol||1),breath:0.1});
+SFX_SYNTH.roar   = (ac,out,t,o)=>sfxVoice(ac,out,t,[[0,140],[0.25,220],[0.9,170],[1.3,110]],{f1:500,f2:1100,vib:25,vibHz:22,att:0.06,rel:0.4,vol:0.45*(o.vol||1),breath:0.2});
+SFX_SYNTH.yelp   = (ac,out,t,o)=>sfxVoice(ac,out,t,[[0,700],[0.08,1000],[0.25,600]],{f1:900,f2:2000,vib:0,att:0.01,rel:0.12,vol:0.3*(o.vol||1)});
+SFX_SYNTH.sniff  = (ac,out,t,o)=>{ for(let k=0;k<3;k++) sfxPuff(ac,out,t+k*0.13,0.09,2600,2,0.25*(o.vol||1)); };
+SFX_SYNTH.breath = (ac,out,t,o)=>sfxPuff(ac,out,t,0.5,900,0.8,0.12*(o.vol||1));
+SFX_SYNTH.whoosh = (ac,out,t,o)=>{ const n=ac.createBufferSource(), f=ac.createBiquadFilter(), g=ac.createGain(); n.buffer=sfxNoise(ac,0.3);
+  f.type="bandpass"; f.Q.value=3; f.frequency.setValueAtTime(600,t); f.frequency.exponentialRampToValueAtTime(3000,t+0.22);
+  n.connect(f); f.connect(g); g.connect(out); sfxEnv(g,t,0.04,0.3*(o.vol||1),0.06,0.18); n.start(t); n.stop(t+0.3); };
+SFX_SYNTH.shimmer= (ac,out,t,o)=>{ [0,0.07,0.14,0.21].forEach((d,i)=>{ const s=ac.createOscillator(), g=ac.createGain(); s.type="triangle";
+  s.frequency.value=[660,880,990,1320][i]*(o.low?0.5:1); s.connect(g); g.connect(out); sfxEnv(g,t+d,0.01,0.08*(o.vol||1),0.05,0.5); s.start(t+d); s.stop(t+d+0.7); }); };
+
+/* ===== v1.25: REDLINE's sound map (nono-sfx standard) =====
+   Only sounds that genuinely fit a scene are wired. The packs carry
+   no firearm recording, so gunfire and the rocket explosion are
+   synthesized through the standard's SFX_SYNTH extension point (the
+   same route THE WOLF's morph voice takes). Doors exist in REDLINE
+   only as scenery — there is no door-opening event to hang a sound
+   on, so the packs' door sounds stay unused. */
+Object.assign(SFX_FILES, {
+  step:       ['footstep_concrete_000.mp3', 'footstep_concrete_001.mp3', 'footstep_concrete_002.mp3', 'footstep_concrete_003.mp3', 'footstep_concrete_004.mp3'],
+  step_grass: ['footstep_grass_000.mp3', 'footstep_grass_001.mp3', 'footstep_grass_002.mp3', 'footstep_grass_003.mp3', 'footstep_grass_004.mp3'],
+  hit:        ['impactPunch_medium_000.mp3', 'impactPunch_medium_001.mp3'],
+  down:       ['impactSoft_heavy_000.mp3', 'impactSoft_heavy_001.mp3'],
+  hurt:       ['impactPunch_heavy_000.mp3', 'impactPunch_heavy_001.mp3'],
+  guard:      ['impactPlate_light_000.mp3', 'impactPlate_light_001.mp3'],
+  blocked:    ['impactMetal_medium_000.mp3', 'impactMetal_medium_001.mp3'],
+  ui_click:   ['click_001.mp3'],
+  ui_choose:  ['select_001.mp3'],
+  ui_open:    ['open_001.mp3'],
+  ui_close:   ['close_001.mp3'],
+  ui_back:    ['back_001.mp3'],
+  ui_confirm: ['confirmation_001.mp3'],
+  clear:      ['confirmation_002.mp3'],
+  error:      ['error_001.mp3'],
+  fail:       ['bong_001.mp3'],
+  pickup:     ['pluck_001.mp3'],
+  ui_toggle:  ['toggle_001.mp3']
+});
+/* gunshot: a highpassed noise crack over a pitching-down sine thump;
+   o.rate deepens or lightens the report (rifle low, drone high) */
+SFX_SYNTH.shot = function(ac, out, t, o){
+  var rate = o.rate || 1, vol = (o.vol === undefined ? 1 : o.vol);
+  var n = ac.createBufferSource(); n.buffer = sfxNoise(ac, 0.09);
+  var hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 900 * rate;
+  var ng = ac.createGain(); n.connect(hp); hp.connect(ng); ng.connect(out);
+  sfxEnv(ng, t, 0.002, 0.5 * vol, 0.008, 0.07);
+  n.start(t); n.stop(t + 0.1);
+  var osc = ac.createOscillator(), og = ac.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(160 * rate, t);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(30, 55 * rate), t + 0.09);
+  osc.connect(og); og.connect(out);
+  sfxEnv(og, t, 0.002, 0.45 * vol, 0.01, 0.09);
+  osc.start(t); osc.stop(t + 0.12);
+};
+/* rocket explosion: noise through a lowpass sweeping down, over a
+   sub-bass thump */
+SFX_SYNTH.boom = function(ac, out, t, o){
+  var vol = (o.vol === undefined ? 1 : o.vol), dur = 0.55;
+  var n = ac.createBufferSource(); n.buffer = sfxNoise(ac, dur);
+  var lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.6;
+  lp.frequency.setValueAtTime(2600, t);
+  lp.frequency.exponentialRampToValueAtTime(120, t + dur * 0.8);
+  var g = ac.createGain(); n.connect(lp); lp.connect(g); g.connect(out);
+  sfxEnv(g, t, 0.004, 0.75 * vol, 0.03, dur - 0.05);
+  n.start(t); n.stop(t + dur);
+  var osc = ac.createOscillator(), og = ac.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(95, t);
+  osc.frequency.exponentialRampToValueAtTime(38, t + 0.3);
+  osc.connect(og); og.connect(out);
+  sfxEnv(og, t, 0.004, 0.55 * vol, 0.05, 0.3);
+  osc.start(t); osc.stop(t + 0.4);
+};
+/* the ONE entry point game code uses. It applies the shared gate:
+   the BGM on/off setting silences the effects too (BGM off zeroes
+   the shared master gain — THE WOLF's wiring), and a play only
+   counts in SFX_COUNT (the verification surface) when it will
+   actually sound: context running and, for recorded sounds, at
+   least one buffer of the set decoded. */
+var SFX_COUNT = {};
+var reiStepIdx = 0, secStepIdx = 0; // v1.25: footfall edge detectors (walk-clock step indices)
+function playSfx(name, opt){
+  if (!settings.bgm || !SFX.ac || SFX.ac.state !== 'running') return;
+  if (!SFX_SYNTH[name]){
+    var list = SFX_FILES[name]; if (!list) return;
+    var ready = false;
+    for (var i = 0; i < list.length; i++){ if (SFX.buf[list[i]]){ ready = true; break; } }
+    if (!ready){ for (var j = 0; j < list.length; j++) sfxLoad(list[j]); return; }
+  }
+  SFX_COUNT[name] = (SFX_COUNT[name] || 0) + 1;
+  sfx(name, opt || {});
+}
+/* footsteps: the jungle stages (2 and 10) are walked on grass; every
+   other stage is hard city / construction ground — concrete */
+function stepSoundName(){ return (curStage === 1 || curStage === 9) ? 'step_grass' : 'step'; }
+function sfxPan(x){ return Math.max(-0.8, Math.min(0.8, x * 0.06)); }
+
 var BGM = {
   ctx: null, master: null, noiseBuf: null,
   decks: [ { track: null, gain: null, step: 0, nextTime: 0, stopAt: 0 },
@@ -7650,7 +7851,7 @@ function bgmMakeCtx(){
     var comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14; comp.ratio.value = 6;
     comp.connect(ctx.destination);
-    var master = ctx.createGain(); master.gain.value = 0.85;
+    var master = ctx.createGain(); master.gain.value = settings.bgm ? 0.85 : 0; // v1.25: the master is the shared BGM/SFX gate (THE WOLF's wiring: BGM off = total silence)
     master.connect(comp);
     /* generated-impulse reverb (1.6 s decaying noise) — the sustain
        bed that keeps the texture glued between notes */
@@ -7675,6 +7876,7 @@ function bgmMakeCtx(){
     for (var j = 0; j < nd.length; j++) nd[j] = Math.random() * 2 - 1;
     BGM.noiseBuf = nb;
     BGM.ctx = ctx; BGM.master = master;
+    if (typeof sfxInit === 'function') sfxInit(ctx, master, 'assets/sfx/'); // v1.25: effects share this context + master (nono-sfx standard) — created here, inside the unlock gesture's call stack
     setInterval(bgmSched, 30);
     return true;
   } catch (e) { return false; }
@@ -7812,6 +8014,7 @@ function bgmTick(){
 }
 function setBgmEnabled(v){
   settings.bgm = !!v;
+  if (BGM.master) BGM.master.gain.value = v ? 0.85 : 0; // v1.25: BGM off silences the effects on the same shared master
   saveSettings();
   refreshSettingsUI();
   /* v1.24: switching BGM on while sitting on the title counts as the
@@ -7994,7 +8197,15 @@ window.RLA = {
      (the arrangement audit runs against bgmData()) */
   bgm: function(){ return { track: BGM.track, playing: BGM.track !== 'none', climax: BGM.climax, ctx: BGM.ctx ? BGM.ctx.state : null }; },
   bgmData: function(){ return BGM_TRACKS; },
-  setBgmEnabled: function(v){ setBgmEnabled(!!v); return settings.bgm; }
+  setBgmEnabled: function(v){ setBgmEnabled(!!v); return settings.bgm; },
+  /* v1.25: SFX surface — gated play counts, decoded buffers and the
+     shared master gain (the BGM on/off link, made observable) */
+  sfx: function(){ var loaded = 0, files = 0;
+    for (var f in SFX.buf) if (SFX.buf[f]) loaded++;
+    for (var k in SFX_FILES) files += SFX_FILES[k].length;
+    return { inited: !!SFX.ac, counts: Object.assign({}, SFX_COUNT), loaded: loaded, files: files,
+             masterGain: BGM.master ? BGM.master.gain.value : null }; },
+  playSfx: function(name){ playSfx(name, {}); } // verification-only: one trigger through the production gate
 };
 
 fit();
