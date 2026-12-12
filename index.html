@@ -137,7 +137,7 @@
       <button id="startbtn" class="widebtn" type="button">はじめる</button>
       <button id="continuebtn" class="widebtn" type="button">つづける</button>
     </div>
-    <div class="version">REDLINE AGENT prototype v1.25</div>
+    <div class="version">REDLINE AGENT prototype v1.26</div>
   </div>
   <div id="confirm" class="overlay hidden">
     <div class="otitle" id="confirmtitle">確認 1 / 3</div>
@@ -7671,6 +7671,144 @@ var BGM_BYSTEP = {};
     BGM_BYSTEP[tk] = map;
   }
 })();
+/* ===== v1.26: BGM arrangement template (user audition-approved
+   2026-12-13) =====
+   The standardized arrangement template, auditioned as the offline
+   preview in bgm-preview-v126/ and approved by the user as rendered
+   there; the parameters below are ported 1:1 from that preview's
+   render.mjs (the authoritative source). The NOTE DATA above is
+   untouched — everything here is a derived arrangement layer built
+   once at load: a melody octave shadow, a phrase dynamics curve,
+   dominant/resolution inner-voice accents, bass pizzicato pulses
+   and run-up figures, and per-track reverb / melody-delay settings.
+   (Bar numbers follow the preview renderer verbatim: bacchanale
+   bars are 1-based, valkyrie bars 0-based.)
+   peakTrim is the audition's offline peak-match (bacchanale x1.100,
+   valkyrie x0.893) folded in as a fixed deck trim, so the shipped
+   balance is the balance the user actually auditioned; the live
+   deck trim is busGain x peakTrim. */
+var BGM_ARR = {
+  bacchanale: { /* lively: dotted-8th delay, 1.6 s room */
+    spb: 8,
+    phrases: [[1, 8], [9, 16], [17, 24], [25, 32]],
+    introBars: [1, 2, 3],
+    dominantBars: [4, 8, 12, 15, 20, 24, 28, 31],
+    resolveBars: [5, 9, 13, 16, 21, 25, 29, 32],
+    runUps: { 12: [45, 46, 49, 50], 20: [45, 46, 49, 50], 24: [45, 46, 49, 50] },
+    irSec: 1.6, wet: 0.18, delaySteps: 3, delayFb: 0.25, delayWet: 0.08,
+    shadowPeak: 0.05, busGain: 0.88, peakTrim: 1.100, pulseSteps: 2
+  },
+  valkyrie: { /* solemn: the longest reverb, the deepest delay */
+    spb: 18,
+    phrases: [[0, 3], [4, 7], [8, 11], [12, 15]],
+    introBars: [0, 1, 2],
+    dominantBars: [3, 7, 11, 13],
+    resolveBars: [4, 8, 12, 14],
+    runUps: { 3: [45, 47, 49, 50], 7: [49, 50, 52, 54], 11: [47, 49, 50, 52] },
+    irSec: 2.4, wet: 0.34, delaySteps: 4.5, delayFb: 0.28, delayWet: 0.13,
+    shadowPeak: 0.085, busGain: 0.85, peakTrim: 0.893, pulseSteps: 3
+  }
+};
+/* effective arrangement, derived from BGM_TRACKS at load:
+   BGM_EFF[track][step] = [{v, d, p, vel, o}] (o = intra-step start
+   offset in steps, for the valkyrie run-ups' fractional spacing);
+   BGM_EFF_FM adds the 'shadow' and 'bassp' (pizzicato bass) voices;
+   BGM_EFF_VOICES holds the same events as [start, dur, pitch] lists
+   per voice for the density audit. */
+var BGM_EFF = {}, BGM_EFF_FM = {}, BGM_EFF_VOICES = {};
+(function(){
+  function phraseCurve(x){
+    if (x <= 0.72) return 0.82 + (1.15 - 0.82) * (x / 0.72);
+    return 1.15 + (0.90 - 1.15) * ((x - 0.72) / 0.28);
+  }
+  for (var tk in BGM_TRACKS){
+    var tr = BGM_TRACKS[tk], fm = BGM_FM[tk], cfg = BGM_ARR[tk];
+    var oneBased = (tk === 'bacchanale');
+    var barKeyOf = function(s){ var b = Math.floor(s / cfg.spb); return oneBased ? b + 1 : b; };
+    var velFor = function(voice, s){
+      var x = 0;
+      for (var i = 0; i < cfg.phrases.length; i++){
+        var ph = cfg.phrases[i], a, b2;
+        if (oneBased){ a = (ph[0] - 1) * cfg.spb; b2 = ph[1] * cfg.spb; }
+        else { a = ph[0] * cfg.spb; b2 = (ph[1] + 1) * cfg.spb; }
+        if (s >= a && s < b2){ x = (s - a) / (b2 - a); break; }
+      }
+      var v = phraseCurve(x);
+      var bk = barKeyOf(s);
+      if (voice === 'inner'){
+        if (cfg.dominantBars.indexOf(bk) >= 0) v *= 1.22;
+        else if (cfg.resolveBars.indexOf(bk) >= 0) v *= 0.85;
+      }
+      if (cfg.introBars.indexOf(bk) >= 0){
+        if (voice === 'bass') v *= 0.55;
+        if (voice === 'inner' || voice === 'gallop') v *= 0.75;
+      }
+      return v;
+    };
+    var map = [], effVoices = {}, capSteps = 0.34 / tr.stepDur;
+    for (var s0 = 0; s0 < tr.steps; s0++) map.push([]);
+    var pushEv = function(s, ev){
+      var idx = Math.floor(s);
+      ev.o = s - idx;
+      map[idx].push(ev);
+    };
+    var pushVoice = function(voice, s, d, p){
+      if (!effVoices[voice]) effVoices[voice] = [];
+      effVoices[voice].push([s, d, p]);
+    };
+    for (var vn in tr.voices){
+      var list = tr.voices[vn];
+      for (var i = 0; i < list.length; i++){
+        var s = list[i][0], d = list[i][1], p = list[i][2];
+        if (vn === 'perc'){
+          pushEv(s, { v: 'perc', d: d, p: p, vel: 1 });
+          pushVoice('perc', s, d, p);
+          continue;
+        }
+        if (vn === 'bass'){
+          /* bass notes starting in the second half of a run-up bar
+             are replaced by the run-up figure (added below) */
+          if (cfg.runUps[barKeyOf(s)] && s >= Math.floor(s / cfg.spb) * cfg.spb + cfg.spb / 2) continue;
+          /* pizzicato pulses: re-articulated every pulseSteps steps,
+             each pulse capped at 0.34 s, across the note's full span
+             (the KINESIA pulse pattern — no silent gaps) */
+          for (var off = 0; off < d; off += cfg.pulseSteps){
+            var pd = Math.min(d - off, capSteps);
+            pushEv(s + off, { v: 'bassp', d: pd, p: p, vel: velFor('bass', s + off) });
+            pushVoice('bass', s + off, pd, p);
+          }
+          continue;
+        }
+        pushEv(s, { v: vn, d: d, p: p, vel: velFor(vn, s) });
+        pushVoice(vn, s, d, p);
+        if (vn === 'melody' && cfg.introBars.indexOf(barKeyOf(s)) < 0){
+          /* melody octave shadow (silent in the intro bars) */
+          pushEv(s, { v: 'shadow', d: d, p: p + 12, vel: velFor('melody', s) });
+          pushVoice('shadow', s, d, p + 12);
+        }
+      }
+    }
+    /* run-up figures: ascending scale tones filling the second half
+       of the bar before each arrival, played as pizzicato bass */
+    for (var rk in cfg.runUps){
+      var run = cfg.runUps[rk];
+      var bar = oneBased ? (+rk - 1) : +rk;
+      var rs0 = bar * cfg.spb + cfg.spb / 2;
+      var stepEach = (cfg.spb / 2) / run.length;
+      for (var r = 0; r < run.length; r++){
+        pushEv(rs0 + r * stepEach, { v: 'bassp', d: stepEach, p: run[r], vel: velFor('bass', rs0 + r * stepEach) });
+        pushVoice('bass', rs0 + r * stepEach, Math.min(stepEach, capSteps), run[r]);
+      }
+    }
+    BGM_EFF[tk] = map;
+    BGM_EFF_VOICES[tk] = effVoices;
+    var effFm = {};
+    for (var fv in fm) effFm[fv] = fm[fv];
+    effFm.shadow = Object.assign({}, fm.melody, { peak: cfg.shadowPeak });
+    effFm.bassp = Object.assign({}, fm.bass, { pluck: true });
+    BGM_EFF_FM[tk] = effFm;
+  }
+})();
 /* NONO GAMES 標準の効果音モジュール（nono-sfx v1, 2026-12-07）
    - 録音素材: Kenney の CC0 パック（Impact Sounds / RPG Audio / Interface Sounds）を MP3 にしたもの。
      ゲームは使う分だけ assets/sfx/ に写し、SFX_FILES に「名前: [ファイル, ...]」で並べる（複数なら毎回ランダム）。
@@ -7843,6 +7981,21 @@ var BGM = {
   climax: false,     // latched for the current run (one-way switch)
   primed: false      // v1.24: the title screen's first (music-only) tap has happened
 };
+/* generated-impulse reverb buffers, cached per length (the game's
+   original 2.6-decay noise recipe; the template only changes which
+   length and wet each track uses) */
+function bgmIR(sec){
+  if (BGM.irs && BGM.irs[sec]) return BGM.irs[sec];
+  var ctx = BGM.ctx;
+  var len = Math.floor(ctx.sampleRate * sec);
+  var buf = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (var ch = 0; ch < 2; ch++){
+    var dd = buf.getChannelData(ch);
+    for (var i = 0; i < len; i++) dd[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
+  }
+  if (BGM.irs) BGM.irs[sec] = buf;
+  return buf;
+}
 function bgmMakeCtx(){
   var AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return false;
@@ -7853,22 +8006,34 @@ function bgmMakeCtx(){
     comp.connect(ctx.destination);
     var master = ctx.createGain(); master.gain.value = settings.bgm ? 0.85 : 0; // v1.25: the master is the shared BGM/SFX gate (THE WOLF's wiring: BGM off = total silence)
     master.connect(comp);
-    /* generated-impulse reverb (1.6 s decaying noise) — the sustain
-       bed that keeps the texture glued between notes */
-    var verb = ctx.createConvolver();
-    var irLen = Math.floor(ctx.sampleRate * 1.6);
-    var ir = ctx.createBuffer(2, irLen, ctx.sampleRate);
-    for (var ch = 0; ch < 2; ch++){
-      var dd = ir.getChannelData(ch);
-      for (var i = 0; i < irLen; i++) dd[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / irLen, 2.6);
-    }
-    verb.buffer = ir;
-    var wet = ctx.createGain(); wet.gain.value = 0.22;
-    verb.connect(wet); wet.connect(master);
+    /* v1.26: per-deck, per-track FX (arrangement template). Each
+       deck sums its voices into `mix` (the melody + shadow sub-bus
+       `mel` also feeds a feedback delay whose wet return joins the
+       same mix), the crossfade gain feeds the per-track arrangement
+       trim (busGain x peakTrim), and the deck's own generated-impulse
+       reverb hangs off the trim output — the audition render's chain
+       (deck -> bus -> reverb -> master). IR length, wet, delay time /
+       feedback / wet and the trim are set per track in bgmStart.
+       The effects (nono-sfx) stay master-direct: no reverb, ever. */
+    BGM.irs = {};
     for (var k = 0; k < 2; k++){
+      var dk = BGM.decks[k];
+      var mix = ctx.createGain();
+      var mel = ctx.createGain(); mel.connect(mix);
+      var dly = ctx.createDelay(1.0);
+      var dfb = ctx.createGain(); dfb.gain.value = 0;
+      var dwet = ctx.createGain(); dwet.gain.value = 0;
+      mel.connect(dly); dly.connect(dfb); dfb.connect(dly);
+      dly.connect(dwet); dwet.connect(mix);
       var g = ctx.createGain(); g.gain.value = 0;
-      g.connect(master); g.connect(verb);
-      BGM.decks[k].gain = g;
+      mix.connect(g);
+      var arr = ctx.createGain(); arr.gain.value = 1;
+      g.connect(arr); arr.connect(master);
+      var verb = ctx.createConvolver();
+      var wet = ctx.createGain(); wet.gain.value = 0;
+      arr.connect(verb); verb.connect(wet); wet.connect(master);
+      dk.gain = g; dk.mix = mix; dk.mel = mel; dk.arr = arr;
+      dk.verb = verb; dk.wet = wet; dk.dly = dly; dk.dfb = dfb; dk.dwet = dwet;
     }
     /* short white-noise buffer for the percussion voice */
     var nb = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.1), ctx.sampleRate);
@@ -7906,6 +8071,15 @@ function bgmStart(name, fadeSec){
   var d = BGM.decks[idx];
   d.track = name; d.step = 0; d.stopAt = 0;
   if (BGM.ctx){
+    /* v1.26: the deck takes the track's arrangement FX (template):
+       reverb character, melody delay and the bus trim */
+    var acfg = BGM_ARR[name];
+    d.verb.buffer = bgmIR(acfg.irSec);
+    d.wet.gain.value = acfg.wet;
+    d.dly.delayTime.value = acfg.delaySteps * BGM_TRACKS[name].stepDur;
+    d.dfb.gain.value = acfg.delayFb;
+    d.dwet.gain.value = acfg.delayWet;
+    d.arr.gain.value = acfg.busGain * acfg.peakTrim;
     d.nextTime = BGM.ctx.currentTime + 0.06;
     var g = d.gain.gain, now = BGM.ctx.currentTime;
     g.cancelScheduledValues(now);
@@ -7923,7 +8097,7 @@ function bgmStop(fadeSec){
 }
 /* one FM note: carrier + modulator with decaying index, amp envelope
    with real attack/release ramps (no clicks at note or loop seams) */
-function bgmNote(dest, t, midi, dur, p){
+function bgmNote(dest, t, midi, dur, p, vel){
   var ctx = BGM.ctx;
   var f = 440 * Math.pow(2, (midi - 69) / 12);
   var car = ctx.createOscillator(); car.frequency.value = f * p.ratio;
@@ -7934,15 +8108,16 @@ function bgmNote(dest, t, midi, dur, p){
   mg.gain.exponentialRampToValueAtTime(Math.max(1, idxPeak * 0.25), t + Math.max(0.05, dur * 0.7));
   mod.connect(mg); mg.connect(car.frequency);
   var g = ctx.createGain();
+  var peak = p.peak * (vel || 1); // v1.26: arrangement dynamics (phrase curve / accents / intro thinning)
   var rel = Math.min(0.07, dur * 0.4);
   var aEnd = t + p.atk;
   var dEnd = t + Math.max(aEnd + 0.02, dur - rel);
   g.gain.setValueAtTime(0, t);
-  g.gain.linearRampToValueAtTime(p.peak, aEnd);
+  g.gain.linearRampToValueAtTime(peak, aEnd);
   if (p.pluck){
     g.gain.exponentialRampToValueAtTime(0.001, t + Math.max(0.09, dur));
   } else {
-    g.gain.linearRampToValueAtTime(p.peak * p.sus, dEnd);
+    g.gain.linearRampToValueAtTime(peak * p.sus, dEnd);
     g.gain.linearRampToValueAtTime(0, t + dur + 0.03);
   }
   car.connect(g); g.connect(dest);
@@ -7966,7 +8141,7 @@ function bgmSched(){
     var d = BGM.decks[i];
     if (!d.track) continue;
     if (d.stopAt && now >= d.stopAt){ d.track = null; d.stopAt = 0; continue; }
-    var tr = BGM_TRACKS[d.track], fm = BGM_FM[d.track], map = BGM_BYSTEP[d.track];
+    var tr = BGM_TRACKS[d.track], fm = BGM_EFF_FM[d.track], map = BGM_EFF[d.track]; // v1.26: the scheduler plays the effective (templated) arrangement
     if (d.nextTime < now - 0.05){ // fell behind (suspended ctx / hidden tab): skip ahead, stay on the step grid
       var missed = Math.floor((now - d.nextTime) / tr.stepDur);
       d.step = (d.step + missed) % tr.steps;
@@ -7976,8 +8151,10 @@ function bgmSched(){
       var notes = map[d.step];
       for (var j = 0; j < notes.length; j++){
         var nt = notes[j];
-        if (nt.v === 'perc') bgmPerc(d.gain, d.nextTime);
-        else bgmNote(d.gain, d.nextTime, nt.p, nt.d * tr.stepDur, fm[nt.v]);
+        var ntT = d.nextTime + (nt.o || 0) * tr.stepDur; // v1.26: run-ups start mid-step
+        if (nt.v === 'perc') bgmPerc(d.mix, ntT);
+        else if (nt.v === 'melody' || nt.v === 'shadow') bgmNote(d.mel, ntT, nt.p, nt.d * tr.stepDur, fm[nt.v], nt.vel); // the melody bus feeds the delay
+        else bgmNote(d.mix, ntT, nt.p, nt.d * tr.stepDur, fm[nt.v], nt.vel);
       }
       d.step = (d.step + 1) % tr.steps;
       d.nextTime += tr.stepDur;
@@ -8197,6 +8374,27 @@ window.RLA = {
      (the arrangement audit runs against bgmData()) */
   bgm: function(){ return { track: BGM.track, playing: BGM.track !== 'none', climax: BGM.climax, ctx: BGM.ctx ? BGM.ctx.state : null }; },
   bgmData: function(){ return BGM_TRACKS; },
+  /* v1.26: arrangement surface — the template config, the effective
+     voice lists the scheduler actually plays (density audit), the
+     shadow voice's FM peak, and the live deck's FX values while the
+     track is the logical one (parameter assertions) */
+  bgmArr: function(){
+    var out = {};
+    for (var tk in BGM_ARR){
+      var c = BGM_ARR[tk], live = null;
+      if (BGM.ctx && BGM.track === tk && BGM.active >= 0){
+        var dk = BGM.decks[BGM.active];
+        if (dk.wet) live = { wet: dk.wet.gain.value, irSec: dk.verb.buffer ? dk.verb.buffer.duration : null,
+          delaySec: dk.dly.delayTime.value, delayFb: dk.dfb.gain.value, delayWet: dk.dwet.gain.value,
+          arrGain: dk.arr.gain.value };
+      }
+      out[tk] = { irSec: c.irSec, wet: c.wet, delaySteps: c.delaySteps, delayFb: c.delayFb, delayWet: c.delayWet,
+        shadowPeak: c.shadowPeak, busGain: c.busGain, peakTrim: c.peakTrim, pulseSteps: c.pulseSteps,
+        shadowFmPeak: BGM_EFF_FM[tk].shadow.peak, basspPluck: BGM_EFF_FM[tk].bassp.pluck,
+        voices: BGM_EFF_VOICES[tk], live: live };
+    }
+    return out;
+  },
   setBgmEnabled: function(v){ setBgmEnabled(!!v); return settings.bgm; },
   /* v1.25: SFX surface — gated play counts, decoded buffers and the
      shared master gain (the BGM on/off link, made observable) */
